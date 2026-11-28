@@ -1,0 +1,274 @@
+<title>Cooldown Profit Ledger</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: settings bar, summary strip of totals, then a card per transmute with inputs on the left and earnings on the right */
+:root {
+  --bg: #f3f4f7; --surface: #ffffff; --fg: #1c1f2a; --muted: #636a7d; --line: #dde0e8;
+  --gold: #a87a12; --gold-soft: #f6ecd2; --good: #1d7a48; --bad: #b23a3a;
+  --display: "Space Grotesk", system-ui, sans-serif;
+  --body: "Inter", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #14161d; --surface: #1d2029; --fg: #e8eaf0; --muted: #9aa0b2; --line: #2e323e;
+  --gold: #e3b54a; --gold-soft: #3a3020; --good: #5fcf8f; --bad: #f07a7a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #14161d; --surface: #1d2029; --fg: #e8eaf0; --muted: #9aa0b2; --line: #2e323e;
+  --gold: #e3b54a; --gold-soft: #3a3020; --good: #5fcf8f; --bad: #f07a7a; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font-family: var(--body); line-height: 1.5; }
+.wrap { max-width: 880px; margin: 0 auto; padding-block: 32px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 20px; }
+h1 { font-family: var(--display); font-size: 1.9rem; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: 4px 0 0; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+
+.settings { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.settings .field { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+.pull { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+button { font: 600 .9rem var(--body); color: var(--bg); background: var(--gold); border: 0; border-radius: 6px;
+  padding: 8px 14px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#pull-status { font-size: .82rem; color: var(--muted); max-width: 40ch; }
+#pull-status.err { color: var(--bad); }
+
+.totals { background: var(--gold-soft); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.totals .v { font-size: 1.5rem; font-weight: 500; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.card h2 { font-family: var(--display); font-size: 1.15rem; margin: 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cd { font-family: var(--body); font-size: .75rem; font-weight: 600; color: var(--gold); border: 1px solid var(--gold);
+  border-radius: 999px; padding: 1px 8px; }
+.ins { display: grid; gap: 8px; margin-top: 12px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row label { flex: 1; min-width: 0; font-size: .92rem; }
+.row .qty { color: var(--muted); font-size: .8rem; }
+.row.product { border-top: 1px dashed var(--line); padding-top: 8px; font-weight: 600; }
+.row.chars { color: var(--muted); }
+.money { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); width: 110px; flex: none; }
+.money input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--fg); font: 500 .95rem var(--mono);
+  padding: 6px 4px 6px 10px; text-align: right; }
+.money input:focus { outline: none; }
+.money:focus-within { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
+.money span { color: var(--gold); font: 600 .85rem var(--mono); padding-right: 8px; }
+.money.pulled { border-color: var(--good); }
+
+.out { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; align-content: start;
+  border-left: 1px solid var(--line); padding-left: 20px; }
+.out .v { font-size: 1.15rem; font-weight: 500; }
+.out .cost { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+
+@media (max-width: 640px) {
+  .card { grid-template-columns: 1fr; }
+  .out { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+  .totals { grid-template-columns: 1fr; }
+  .pull { margin-left: 0; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Cooldown Profit Ledger</h1>
+    <p class="sub">Enter prices in gold, or pull lowest buyouts from wowf.exchange (EU PvP Horde). Profit assumes every character crafts each time the cooldown is up.</p>
+  </header>
+
+  <section class="settings" aria-label="Settings">
+    <div class="field"><label for="ahcut">Auction house cut</label>
+      <div class="money" style="width:80px"><input id="ahcut" type="number" step="0.5" min="0" max="100" value="5"><span>%</span></div></div>
+    <div class="pull">
+      <button id="pull" type="button">Pull prices</button>
+      <span id="pull-status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section class="totals" aria-label="All cooldowns combined">
+    <div><div class="label">All cooldowns · per day</div><div class="v num" id="t-day"></div></div>
+    <div><div class="label">Per week</div><div class="v num" id="t-week"></div></div>
+    <div><div class="label">Per 30 days</div><div class="v num" id="t-month"></div></div>
+  </section>
+
+  <main id="cards" style="display:grid;gap:16px"></main>
+</div>
+
+<script>
+const RECIPES = [
+  { id: "arcanite", name: "Arcanite Bar", cd: 2, price: 37.70,
+    mats: [{ id: "arcane", name: "Arcane Crystal", qty: 1, price: 9.50 }, { id: "thorium", name: "Thorium Bar", qty: 1, price: 0.17 }] },
+  { id: "legionite", name: "Legionite Bar", cd: 2, price: 35.70,
+    mats: [{ id: "heavythor", name: "Heavy Thorium Bar", qty: 1, price: 0.22 }, { id: "felcrystal", name: "Fel Crystal", qty: 1, price: 8.24 }] },
+  { id: "mooncloth", name: "Mooncloth", cd: 4, price: 67.00,
+    mats: [{ id: "felcloth", name: "Felcloth", qty: 2, price: 0.88 }] },
+  { id: "salt", name: "Refined Deeprock Salt", cd: 3, price: 48.26,
+    mats: [{ id: "deeprock", name: "Deeprock Salt", qty: 1, price: 0.03 }] },
+];
+// every priced item: input id -> in-game name
+const ITEMS = RECIPES.flatMap(r => [...r.mats.map(m => [m.id, m.name]), [r.id + "-sell", r.name]]);
+
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem("cd-prices") || "{}"); } catch {}
+const store = () => { try { localStorage.setItem("cd-prices", JSON.stringify(saved)); } catch {} };
+if (saved.ahcut != null) document.getElementById("ahcut").value = saved.ahcut;
+
+const fmt = n => (n < 0 ? "−" : "") + Math.abs(n).toFixed(2) + "g";
+const money = (id, val) =>
+  `<div class="money"><input id="${id}" type="number" inputmode="decimal" step="0.01" min="0" value="${saved[id] ?? val}"><span>g</span></div>`;
+
+document.getElementById("cards").innerHTML = RECIPES.map(r => `
+  <article class="card" data-r="${r.id}">
+    <div>
+      <h2>${r.name}<span class="cd">${r.cd}-day cooldown</span></h2>
+      <div class="ins">
+        ${r.mats.map(m => `<div class="row"><label for="${m.id}">${m.name} <span class="qty">×${m.qty}${m.qty > 1 ? " (price each)" : ""}</span></label>${money(m.id, m.price)}</div>`).join("")}
+        <div class="row product"><label for="${r.id}-sell">${r.name} sells for</label>${money(r.id + "-sell", r.price)}</div>
+        <div class="row chars"><label for="${r.id}-chars">Characters with this cooldown</label>
+          <div class="money" style="width:80px"><input id="${r.id}-chars" type="number" step="1" min="0" value="${saved[r.id + "-chars"] ?? 1}"></div></div>
+      </div>
+    </div>
+    <div class="out">
+      <div><div class="label">Per craft</div><div class="v num" data-o="craft"></div></div>
+      <div><div class="label">Per day</div><div class="v num" data-o="day"></div></div>
+      <div><div class="label">Per week</div><div class="v num" data-o="week"></div></div>
+      <div><div class="label">Per 30 days</div><div class="v num" data-o="month"></div></div>
+      <div class="cost num" data-o="cost"></div>
+    </div>
+  </article>`).join("");
+
+const val = id => parseFloat(document.getElementById(id).value) || 0;
+const put = (el, n) => { el.textContent = fmt(n); el.classList.toggle("pos", n > 0); el.classList.toggle("neg", n < 0); };
+
+function update() {
+  const cut = val("ahcut") / 100;
+  let totalDay = 0;
+  for (const r of RECIPES) {
+    const card = document.querySelector(`[data-r="${r.id}"]`);
+    const cost = r.mats.reduce((s, m) => s + val(m.id) * m.qty, 0);
+    const fee = val(r.id + "-sell") * cut;
+    const profit = val(r.id + "-sell") - fee - cost;
+    const chars = Math.max(0, Math.floor(val(r.id + "-chars")));
+    const day = profit / r.cd * chars;
+    totalDay += day;
+    put(card.querySelector('[data-o="craft"]'), profit);
+    put(card.querySelector('[data-o="day"]'), day);
+    put(card.querySelector('[data-o="week"]'), day * 7);
+    put(card.querySelector('[data-o="month"]'), day * 30);
+    card.querySelector('[data-o="cost"]').textContent =
+      `Per craft: materials ${fmt(cost)}, AH cut ${fmt(fee)}` + (chars !== 1 ? ` · day/week/30 days × ${chars} characters` : "");
+  }
+  put(document.getElementById("t-day"), totalDay);
+  put(document.getElementById("t-week"), totalDay * 7);
+  put(document.getElementById("t-month"), totalDay * 30);
+}
+
+document.addEventListener("input", e => {
+  if (e.target.matches("input")) {
+    saved[e.target.id] = e.target.value;
+    e.target.parentElement.classList.remove("pulled");
+    store();
+    update();
+  }
+});
+update();
+
+/* ---------- Price pulling ----------
+   Normal browser: asks our Cloudflare Worker (worker.js), which looks the items up on wowf.exchange.
+   Published on claude.ai: the Claude desktop app's browser reads wowf.exchange directly. */
+const WORKER = "https://wowah.liammg.workers.dev/";
+const IN_CLAUDE = !!window.claude?.use;
+const BROWSER = "host:claude_browser";
+const API = q => "https://wowf.exchange/v1/market/browse?market=EU+PvP+%C2%B7+Horde&access=free&q=" +
+  encodeURIComponent(q) + "&hideUnsupported=0&craftable=0&favouritesOnly=0&page=1&pageSize=20";
+const btn = document.getElementById("pull"), status = document.getElementById("pull-status");
+const say = (t, err) => { status.textContent = t; status.classList.toggle("err", !!err); };
+const text = res => (res.content || []).filter(b => b.type === "text").map(b => b.text).join("\n");
+const NAMES = [...new Set(ITEMS.map(i => i[1]))];
+
+const ERRORS = {
+  no_worker: "No price server is set. Put the Worker's address in WORKER near the bottom of this file.",
+  worker_down: "Couldn't reach the price server. Check your connection and try again.",
+  server_not_connected: "Pulling prices here only works for the page's owner, with the page open in the Claude desktop app.",
+  cancelled: "The browser request was declined, so no prices were pulled.",
+  not_in_manifest: "Browser access is turned off for this page. Turn it on in the page's Permissions menu.",
+  blocked_by_policy: "Your organization blocks browser access for this page.",
+};
+
+const mcpReady = IN_CLAUDE ? claude.use("mcp").catch(() => null) : Promise.resolve(null);
+
+// Resolves {item name: lowest buyout in copper}
+async function fetchPrices() {
+  if (!IN_CLAUDE) {
+    if (!WORKER) throw { code: "no_worker" };
+    const r = await fetch(WORKER + "?items=" + encodeURIComponent(NAMES.join(","))).catch(() => { throw { code: "worker_down" }; });
+    if (!r.ok) throw { message: `the price server answered ${r.status}` };
+    return r.json();
+  }
+  const mcp = await mcpReady;
+  if (!mcp) throw { code: "server_not_connected" };
+  const prices = {};
+  let tabId = null;
+  // Search each name once; a search for "Thorium Bar" also returns "Heavy Thorium Bar"
+  for (const name of NAMES) {
+    if (prices[name]) continue;
+    say(`Reading ${name}…`);
+    if (!tabId) {
+      tabId = (text(await mcp.callTool(BROWSER, "preview_start", { url: API(name) })).match(/"tabId"\s*:\s*"([^"]+)"/) || [])[1];
+      if (!tabId) throw { message: "couldn't open a browser tab" };
+    } else {
+      await mcp.callTool(BROWSER, "navigate", { url: API(name), tabId });
+    }
+    const page = text(await mcp.callTool(BROWSER, "get_page_text", { tabId, max_chars: 300000 }));
+    const start = page.indexOf('{"data"');
+    if (start < 0) continue;
+    for (const d of JSON.parse(page.slice(start, page.lastIndexOf("}") + 1)).data || []) {
+      if (NAMES.includes(d.name) && d.minBuyout > 0) prices[d.name] = d.minBuyout;
+    }
+  }
+  return prices;
+}
+
+// One pull per 5 minutes per browser; the last pull time is kept with the saved prices so a reload doesn't reset it
+const PULL_GAP = 5 * 60 * 1000;
+let busy = false;
+function lockTick() {
+  const left = Math.ceil(((saved.lastPull || 0) + PULL_GAP - Date.now()) / 1000);
+  btn.disabled = busy || left > 0;
+  btn.textContent = left > 0 && !busy
+    ? `Pull again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+    : "Pull prices";
+}
+setInterval(lockTick, 1000);
+lockTick();
+
+btn.addEventListener("click", async () => {
+  busy = true;
+  lockTick();
+  say("Pulling prices…");
+  try {
+    const prices = await fetchPrices();
+    saved.lastPull = Date.now();
+    for (const [id, name] of ITEMS) {
+      if (!prices[name]) continue;
+      const input = document.getElementById(id);
+      input.value = (prices[name] / 10000).toFixed(2);
+      input.parentElement.classList.add("pulled");
+      saved[id] = input.value;
+    }
+    store();
+    update();
+    const missing = NAMES.filter(n => !prices[n]);
+    const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    say(`Lowest buyouts pulled at ${t}.` + (missing.length ? ` Not found: ${missing.join(", ")}.` : ""), missing.length > 0);
+  } catch (e) {
+    say(ERRORS[e?.code] || `Couldn't pull prices: ${e?.message || "unknown error"}.`, true);
+  } finally {
+    busy = false;
+    lockTick();
+  }
+});
+</script>
