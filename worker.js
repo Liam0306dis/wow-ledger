@@ -1,4 +1,4 @@
-// Cloudflare Worker: looks up lowest buyouts on wowf.exchange (EU PvP Horde) for the Cooldown Profit Ledger.
+// Cloudflare Worker: looks up lowest buyouts on wowf.exchange (EU PvP Horde) for the Profession Cooldown Ledger.
 // Runs only when someone clicks "Pull prices": one request in, one search per item out, nothing scheduled or stored.
 // GET ?items=Arcanite Bar,Felcloth  ->  {"Arcanite Bar": 372700, "Felcloth": 7699}   (copper)
 export default {
