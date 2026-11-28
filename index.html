@@ -1,8 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Profession Cooldown Ledger</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: settings bar, summary strip of totals, then a card per transmute with inputs on the left and earnings on the right */
+/* Layout: settings bar, summary strip of totals, then a card per cooldown with inputs on the left and earnings on the right */
 :root {
   --bg: #f3f4f7; --surface: #ffffff; --fg: #1c1f2a; --muted: #636a7d; --line: #dde0e8;
   --gold: #a87a12; --gold-soft: #f6ecd2; --good: #1d7a48; --bad: #b23a3a;
@@ -10,14 +14,11 @@
   --body: "Inter", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+@media (prefers-color-scheme: dark) { :root {
   --bg: #14161d; --surface: #1d2029; --fg: #e8eaf0; --muted: #9aa0b2; --line: #2e323e;
   --gold: #e3b54a; --gold-soft: #3a3020; --good: #5fcf8f; --bad: #f07a7a; color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #14161d; --surface: #1d2029; --fg: #e8eaf0; --muted: #9aa0b2; --line: #2e323e;
-  --gold: #e3b54a; --gold-soft: #3a3020; --good: #5fcf8f; --bad: #f07a7a; color-scheme: dark }
 
-body { background: var(--bg); color: var(--fg); font-family: var(--body); line-height: 1.5; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--body); }
 .wrap { max-width: 880px; margin: 0 auto; padding-block: 32px 48px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: grid; gap: 20px; }
@@ -72,6 +73,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
   .pull { margin-left: 0; }
 }
 </style>
+</head>
+<body>
 
 <div class="wrap">
   <header>
@@ -177,66 +180,25 @@ document.addEventListener("input", e => {
 update();
 
 /* ---------- Price pulling ----------
-   Normal browser: asks our Cloudflare Worker (worker.js), which looks the items up on wowf.exchange.
-   Published on claude.ai: the Claude desktop app's browser reads wowf.exchange directly. */
+   Asks our Cloudflare Worker (worker.js), which looks the items up on wowf.exchange. */
 const WORKER = "https://wowah.liammg.workers.dev/";
-const IN_CLAUDE = !!window.claude?.use;
-const BROWSER = "host:claude_browser";
-const API = q => "https://wowf.exchange/v1/market/browse?market=EU+PvP+%C2%B7+Horde&access=free&q=" +
-  encodeURIComponent(q) + "&hideUnsupported=0&craftable=0&favouritesOnly=0&page=1&pageSize=20";
 const btn = document.getElementById("pull"), status = document.getElementById("pull-status");
 const say = (t, err) => { status.textContent = t; status.classList.toggle("err", !!err); };
-const text = res => (res.content || []).filter(b => b.type === "text").map(b => b.text).join("\n");
 const NAMES = [...new Set(ITEMS.map(i => i[1]))];
-
-const ERRORS = {
-  no_worker: "No price server is set. Put the Worker's address in WORKER near the bottom of this file.",
-  worker_down: "Couldn't reach the price server. Check your connection and try again.",
-  server_not_connected: "Pulling prices here only works for the page's owner, with the page open in the Claude desktop app.",
-  cancelled: "The browser request was declined, so no prices were pulled.",
-  not_in_manifest: "Browser access is turned off for this page. Turn it on in the page's Permissions menu.",
-  blocked_by_policy: "Your organization blocks browser access for this page.",
-};
-
-const mcpReady = IN_CLAUDE ? claude.use("mcp").catch(() => null) : Promise.resolve(null);
 
 // Resolves {item name: lowest buyout in copper}
 async function fetchPrices() {
-  if (!IN_CLAUDE) {
-    if (!WORKER) throw { code: "no_worker" };
-    const r = await fetch(WORKER + "?items=" + encodeURIComponent(NAMES.join(","))).catch(() => { throw { code: "worker_down" }; });
-    if (!r.ok) throw { message: `the price server answered ${r.status}` };
-    return r.json();
-  }
-  const mcp = await mcpReady;
-  if (!mcp) throw { code: "server_not_connected" };
-  const prices = {};
-  let tabId = null;
-  // Search each name once; a search for "Thorium Bar" also returns "Heavy Thorium Bar"
-  for (const name of NAMES) {
-    if (prices[name]) continue;
-    say(`Reading ${name}…`);
-    if (!tabId) {
-      tabId = (text(await mcp.callTool(BROWSER, "preview_start", { url: API(name) })).match(/"tabId"\s*:\s*"([^"]+)"/) || [])[1];
-      if (!tabId) throw { message: "couldn't open a browser tab" };
-    } else {
-      await mcp.callTool(BROWSER, "navigate", { url: API(name), tabId });
-    }
-    const page = text(await mcp.callTool(BROWSER, "get_page_text", { tabId, max_chars: 300000 }));
-    const start = page.indexOf('{"data"');
-    if (start < 0) continue;
-    for (const d of JSON.parse(page.slice(start, page.lastIndexOf("}") + 1)).data || []) {
-      if (NAMES.includes(d.name) && d.minBuyout > 0) prices[d.name] = d.minBuyout;
-    }
-  }
-  return prices;
+  const r = await fetch(WORKER + "?items=" + encodeURIComponent(NAMES.join(",")))
+    .catch(() => { throw new Error("the price server can't be reached, so check your connection and try again"); });
+  if (!r.ok) throw new Error(`the price server answered ${r.status}`);
+  return r.json();
 }
 
 // One pull per 5 minutes per browser; the last pull time is kept with the saved prices so a reload doesn't reset it
 const PULL_GAP = 5 * 60 * 1000;
 let busy = false;
 function lockTick() {
-  const left = Math.ceil(((saved.lastPull || 0) + PULL_GAP - Date.now()) / 1000);
+  const left = Math.min(PULL_GAP / 1000, Math.ceil(((saved.lastPull || 0) + PULL_GAP - Date.now()) / 1000));
   btn.disabled = busy || left > 0;
   btn.textContent = left > 0 && !busy
     ? `Pull again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
@@ -265,10 +227,12 @@ btn.addEventListener("click", async () => {
     const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     say(`Lowest buyouts pulled at ${t}.` + (missing.length ? ` Not found: ${missing.join(", ")}.` : ""), missing.length > 0);
   } catch (e) {
-    say(ERRORS[e?.code] || `Couldn't pull prices: ${e?.message || "unknown error"}.`, true);
+    say(`Couldn't pull prices: ${e.message}.`, true);
   } finally {
     busy = false;
     lockTick();
   }
 });
 </script>
+</body>
+</html>
