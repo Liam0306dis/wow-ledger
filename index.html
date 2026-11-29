@@ -206,9 +206,9 @@ function lockTick() {
     ? `Pull again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
     : "Pull prices";
   // Age of the auction house scan behind the pulled prices
-  const mins = Math.max(0, Math.floor((Date.now() - Date.parse(saved.lastScan)) / 60000));
+  const hours = Math.max(0, Math.floor((Date.now() - Date.parse(saved.lastScan)) / 3600000));
   scanAge.textContent = saved.lastScan
-    ? `AH data from ${mins < 60 ? mins + "m" : Math.floor(mins / 60) + "h " + (mins % 60) + "m"} ago.`
+    ? `AH data from ${hours < 1 ? "less than an hour" : hours === 1 ? "1 hour" : hours + " hours"} ago.`
     : "";
 }
 setInterval(lockTick, 1000);
@@ -232,8 +232,7 @@ btn.addEventListener("click", async () => {
     store();
     update();
     const missing = NAMES.filter(n => !prices[n]);
-    const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    say(`Lowest buyouts pulled at ${t}.` + (missing.length ? ` Not found: ${missing.join(", ")}.` : ""), missing.length > 0);
+    say("Lowest buyouts pulled." +(missing.length ? ` Not found: ${missing.join(", ")}.` : ""), missing.length > 0);
   } catch (e) {
     say(`Couldn't pull prices: ${e.message}.`, true);
   } finally {
