@@ -34,7 +34,7 @@ button { font: 600 .9rem var(--body); color: var(--bg); background: var(--gold);
   padding: 8px 14px; cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-#pull-status { font-size: .82rem; color: var(--muted); max-width: 40ch; }
+#pull-status, #scan-age { font-size: .82rem; color: var(--muted); max-width: 40ch; }
 #pull-status.err { color: var(--bad); }
 
 .totals { background: var(--gold-soft); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px;
@@ -88,6 +88,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outl
     <div class="pull">
       <button id="pull" type="button">Pull prices</button>
       <span id="pull-status" aria-live="polite"></span>
+      <span id="scan-age"></span>
     </div>
   </section>
 
@@ -197,12 +198,18 @@ async function fetchPrices() {
 // One pull per 5 minutes per browser; the last pull time is kept with the saved prices so a reload doesn't reset it
 const PULL_GAP = 5 * 60 * 1000;
 let busy = false;
+const scanAge = document.getElementById("scan-age");
 function lockTick() {
   const left = Math.min(PULL_GAP / 1000, Math.ceil(((saved.lastPull || 0) + PULL_GAP - Date.now()) / 1000));
   btn.disabled = busy || left > 0;
   btn.textContent = left > 0 && !busy
     ? `Pull again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
     : "Pull prices";
+  // Age of the auction house scan behind the pulled prices
+  const mins = Math.max(0, Math.floor((Date.now() - Date.parse(saved.lastScan)) / 60000));
+  scanAge.textContent = saved.lastScan
+    ? `AH data from ${mins < 60 ? mins + "m" : Math.floor(mins / 60) + "h " + (mins % 60) + "m"} ago.`
+    : "";
 }
 setInterval(lockTick, 1000);
 lockTick();
@@ -214,6 +221,7 @@ btn.addEventListener("click", async () => {
   try {
     const prices = await fetchPrices();
     saved.lastPull = Date.now();
+    if (prices._lastScan) saved.lastScan = prices._lastScan;
     for (const [id, name] of ITEMS) {
       if (!prices[name]) continue;
       const input = document.getElementById(id);
