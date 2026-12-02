@@ -192,7 +192,10 @@ async function fetchPrices() {
   const r = await fetch(WORKER + "?items=" + encodeURIComponent(NAMES.join(",")))
     .catch(() => { throw new Error("the price server can't be reached, so check your connection and try again"); });
   if (!r.ok) throw new Error(`the price server answered ${r.status}`);
-  return r.json();
+  const prices = await r.json();
+  // Nothing found because wowf.exchange refused the searches (e.g. it changed its API): say so instead of "Not found"
+  if (prices._error && !NAMES.some(n => prices[n])) throw new Error(prices._error);
+  return prices;
 }
 
 // One pull per 5 minutes per browser; the last pull time is kept with the saved prices so a reload doesn't reset it

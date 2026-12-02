@@ -16,10 +16,11 @@ export default {
     // One failed lookup leaves that item out instead of failing the whole pull
     await Promise.all([scan, ...names.map(async name => {
       try {
+        // Keep to the parameters the site itself sends: wowf.exchange rejects ones it no longer knows
         const q = new URLSearchParams({ market: MARKET, access: "free", q: name,
-          hideUnsupported: "0", craftable: "0", favouritesOnly: "0", page: "1", pageSize: "20" });
+          favouritesOnly: "0", page: "1", pageSize: "20" });
         const r = await fetch("https://wowf.exchange/v1/market/browse?" + q);
-        if (!r.ok) return;
+        if (!r.ok) { prices._error = `wowf.exchange answered ${r.status}`; return; }
         const hit = ((await r.json()).data || []).find(d => d.name === name);
         if (hit?.minBuyout > 0) prices[name] = hit.minBuyout;
       } catch {}
